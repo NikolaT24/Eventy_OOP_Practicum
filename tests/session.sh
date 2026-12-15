@@ -65,6 +65,47 @@ expect 'You do not have active tickets.'
 expect 'Data saved. Goodbye.'
 echo 'PASS  reload, reuse a free seat, refund both purchases and save at EOF'
 
+"$app" > session.log <<'COMMANDS'
+register sam demo
+login sam demo
+add-balance 0.30
+create-event ticketed Discount 2099-01-01 Hall 0.10 4
+create-event ticketed Small 2099-01-01 Hall 0.00000001 10
+logout
+login admin admin123
+approve-request 2
+approve-request 3
+logout
+login sam demo
+buy-ticket 2 3
+wallet
+buy-ticket 2 1
+add-balance 0.0000001
+buy-ticket 3 1
+exit
+COMMANDS
+expect 'Tickets purchased successfully. Total: 0.3'
+expect 'Balance: 0'
+expect 'Insufficient balance.'
+expect 'Tickets purchased successfully. Total: 1e-08'
+
+"$app" > session.log <<'COMMANDS'
+login sam demo
+wallet
+list-tickets
+event-info 3
+enter-event 3
+cancel-event Refund
+exit-event
+wallet
+exit
+COMMANDS
+expect 'Balance: 9e-08'
+expect 'Small | count: 1 | paid: 1e-08'
+expect 'Ticket price: 1e-08'
+expect 'Balance: 1e-07'
+echo 'PASS  decimal purchases, small prices and refunds survive a restart'
+
 cp data/eventy.db previous.db
 touch data/eventy.db.tmp
 if "$app" </dev/null >session.log 2>&1; then
@@ -76,6 +117,16 @@ cmp previous.db data/eventy.db
 rm data/eventy.db.tmp
 echo 'PASS  a blocked save preserves the previous database'
 
+sed 's/^USER|CLIENT|2|alex|demo|[^|]*|[^|]*|/USER|CLIENT|2|alex|demo|50|invalid|/' previous.db >data/eventy.db
+cp data/eventy.db damaged.db
+if "$app" </dev/null >session.log 2>&1; then
+    echo 'FAIL  invalid stored identifiers were silently discarded' >&2
+    exit 1
+fi
+expect 'Invalid stored identifier list.'
+cmp damaged.db data/eventy.db
+echo 'PASS  invalid identifiers stop loading without rewriting the file'
+cp previous.db data/eventy.db
 echo 'INVALID' >>data/eventy.db
 cp data/eventy.db damaged.db
 if "$app" </dev/null >session.log 2>&1; then

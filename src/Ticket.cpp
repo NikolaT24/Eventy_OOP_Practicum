@@ -1,4 +1,5 @@
 #include "Ticket.h"
+#include "Utils.h"
 #include "EventyException.h"
 
 Ticket::Ticket(int id, int ownerId, int eventId, std::string eventTitle,
@@ -55,7 +56,7 @@ std::vector<std::string> Ticket::toRecord() const {
         std::to_string(eventId),
         eventTitle,
         std::to_string(count),
-        std::to_string(totalPrice),
+        utils::encodeDouble(totalPrice),
         SeatingPlan::encodeSeats(seats)
     };
 }

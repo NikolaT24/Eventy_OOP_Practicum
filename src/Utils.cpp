@@ -1,6 +1,9 @@
 #include "Utils.h"
 #include <algorithm>
 #include <chrono>
+#include <charconv>
+#include <limits>
+#include <stdexcept>
 #include <cmath>
 #include <cctype>
 #include <ctime>
@@ -139,18 +142,31 @@ std::expected<int, std::string> utils::toInt(const std::string& value) {
 }
 
 std::expected<double, std::string> utils::toDouble(const std::string& value) {
-    try {
-        std::size_t consumed = 0;
-        double result = std::stod(value, &consumed);
-
-        if (consumed != value.size() || !std::isfinite(result)) {
-            return std::unexpected("Invalid number: " + value);
-        }
-
-        return result;
-    } catch (const std::exception&) {
+    double result{};
+    const char* first = value.data();
+    const char* last = first + value.size();
+    if (value.starts_with('+') && !value.starts_with("+-")) ++first;
+    const auto [end, error] = std::from_chars(first, last, result);
+    if (error != std::errc{} || end != last || !std::isfinite(result)) {
         return std::unexpected("Invalid number: " + value);
     }
+    return result;
+}
+
+std::string utils::encodeDouble(double value) {
+    // Use the shortest representation that round-trips through from_chars.
+    char buffer[64];
+    const auto [end, error] = std::to_chars(buffer, buffer + sizeof buffer, value);
+    if (error != std::errc{}) throw std::runtime_error("Cannot encode number.");
+    return std::string(buffer, end);
+}
+
+double utils::normalizeMoney(double value) {
+    // Remove arithmetic noise around whole cents, retaining genuine fractions.
+    if (std::abs(value) >= 1e13) return value;
+    const double cents = std::round(value * 100.0) / 100.0;
+    const double tolerance = 4 * std::numeric_limits<double>::epsilon() * std::abs(value);
+    return std::abs(value - cents) <= tolerance ? cents : value;
 }
 
 bool utils::isValidDate(const std::string& value) {

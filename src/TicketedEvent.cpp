@@ -1,4 +1,5 @@
 #include "TicketedEvent.h"
+#include "Utils.h"
 #include <cmath>
 #include "EventVisitor.h"
 #include "EventyException.h"
@@ -34,7 +35,7 @@ double TicketedEvent::priceFor(int count) const {
 
     const double price = ticketPrice * count;
     if (!std::isfinite(price)) throw ValidationException("Total price exceeds the supported range.");
-    return price;
+    return utils::normalizeMoney(price);
 }
 
 void TicketedEvent::reserveGeneral(int count) {

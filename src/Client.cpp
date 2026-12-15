@@ -3,6 +3,21 @@
 #include <cmath>
 #include "EventyException.h"
 
+namespace {
+    double updatedBalance(double balance, double delta) {
+        // Add whole cents before dividing, including when a large charge
+        // leaves just one cent. Preserve fractional prices as supplied.
+        if (balance < 1e13 && std::abs(delta) < 1e13) {
+            const double before = std::round(balance * 100);
+            const double change = std::round(delta * 100);
+            if (before / 100 == balance && change / 100 == delta) {
+                return (before + change) / 100;
+            }
+        }
+        return balance + delta;
+    }
+}
+
 Client::Client(int id, std::string username, std::string password,
                double balance,
                std::vector<int> ticketIds,
@@ -54,7 +69,7 @@ void Client::addBalance(double amount) {
         throw ValidationException("Deposit must be positive and leave a finite balance.");
     }
 
-    balance += amount;
+    balance = updatedBalance(balance, amount);
 }
 
 void Client::charge(double amount) {
@@ -66,7 +81,7 @@ void Client::charge(double amount) {
         throw InvalidStateException("Insufficient balance.");
     }
 
-    balance -= amount;
+    balance = updatedBalance(balance, -amount);
 }
 
 void Client::refund(double amount) {
@@ -74,7 +89,7 @@ void Client::refund(double amount) {
         throw ValidationException("Refund must be non-negative and leave a finite balance.");
     }
 
-    balance += amount;
+    balance = updatedBalance(balance, amount);
 }
 
 void Client::addTicket(int ticketId) {

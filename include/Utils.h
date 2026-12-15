@@ -15,6 +15,9 @@ namespace utils {
     std::expected<int, std::string> toInt(const std::string& value);
     std::expected<double, std::string> toDouble(const std::string& value);
 
+    std::string encodeDouble(double value);
+    double normalizeMoney(double value);
+
     bool isValidDate(const std::string& value);
     bool isUpcomingDate(const std::string& value);
     std::string todayText();

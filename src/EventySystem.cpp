@@ -838,7 +838,7 @@ void EventySystem::refundTicketsForCancelledEvent(int eventId, const std::string
 
         owner->refund(ticket.getTotalPrice());
         owner->removeTicket(ticket.getId());
-        notify(owner->getId(), "Event cancelled. Refunded " + std::to_string(ticket.getTotalPrice()) +
+        notify(owner->getId(), "Event cancelled. Refunded " + utils::encodeDouble(ticket.getTotalPrice()) +
              ". Reason: " + reason);
     }
 }

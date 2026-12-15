@@ -1,4 +1,5 @@
 #include "EntityFactory.h"
+#include "EventyException.h"
 #include "Admin.h"
 #include "Client.h"
 #include "TicketedEvent.h"
@@ -12,7 +13,8 @@ namespace {
 
         for (const std::string& part : utils::split(value, ',')) {
             auto id = utils::toInt(part);
-            if (id) result.push_back(*id);
+            if (!id || *id <= 0) throw ValidationException("Invalid stored identifier list.");
+            result.push_back(*id);
         }
 
         return result;

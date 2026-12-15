@@ -108,7 +108,7 @@ std::expected<void, std::string> StorageService::save(
                     std::to_string(client->getId()),
                     client->getUsername(),
                     client->getPassword(),
-                    std::to_string(client->getBalance()),
+                    utils::encodeDouble(client->getBalance()),
                     encodeIds(client->getTicketIds()),
                     encodeIds(client->getHistoryEventIds()),
                     encodeIds(client->getCreatedEventIds())

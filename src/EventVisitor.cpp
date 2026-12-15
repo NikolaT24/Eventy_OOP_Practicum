@@ -49,7 +49,7 @@ void EventInfoVisitor::visit(const VolunteerEvent& event) {
 
 void EventRecordVisitor::visit(const TicketedEvent& event) {
     record = baseRecord(event, "TICKETED");
-    record.push_back(std::to_string(event.getTicketPrice()));
+    record.push_back(utils::encodeDouble(event.getTicketPrice()));
     record.push_back(toString(event.getSeatingPlan().getMode()));
     record.push_back(std::to_string(event.getSeatingPlan().getCapacity()));
     record.push_back(std::to_string(event.getSeatingPlan().getRows()));
