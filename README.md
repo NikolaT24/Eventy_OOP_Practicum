@@ -1,12 +1,23 @@
 # Eventy
 
-A C++23 console application for publishing events, selling tickets and managing volunteers. Built for the Object-Oriented Programming Practicum at Sofia University.
+Eventy is a C++23 ticketing application for the terminal. Organizers publish events through an approval process, sell general admission or assigned seats, and manage volunteer applications. Cancelling an event refunds its active tickets.
 
-What happens when a group asks for two seats and one has already sold? Eventy rejects the whole purchase, keeps the other seat free and leaves the buyer’s balance unchanged. The example below runs that case.
+[Try a group reservation](https://nikolatopalov.com/work/eventy/#demo) · [Compare validation times](https://nikolatopalov.com/work/eventy/#performance) · [Read the seating code](src/SeatingPlan.cpp)
 
-## Build and test
+## A reservation that must fail
 
-Use GNU Make and a C++23 compiler with `std::expected` and `std::ios::noreplace`. The commands below were tested with GCC 14 on Linux. No third-party libraries are required.
+A buyer starts with a balance of 50. Tickets cost 10 each. The second purchase below includes one available seat and one that the buyer already owns.
+
+| Request | Outcome | Occupied seats | Balance |
+| --- | --- | --- | ---: |
+| `buy-ticket 1 2 B2 A1` | Two seats booked | B2, A1 | 30 |
+| `buy-ticket 1 2 A2 A1` | Rejected because A1 is taken | B2, A1 | 30 |
+
+**A2 stays available.** The [session test](tests/session.sh) restarts the application, buys A2, cancels the event and checks that the buyer has 50 again.
+
+## Build and run
+
+Use GNU Make and a C++23 toolchain with `std::expected` and `std::ios::noreplace`. [CI](.github/workflows/verify.yml) uses GCC 14 on Linux. The build needs no third-party libraries.
 
 ```sh
 make -j2
@@ -14,11 +25,12 @@ make test
 ./eventy
 ```
 
-The test target runs C++ checks and shell sessions in a temporary directory. It leaves your own database alone. On Linux, `make sanitize` rebuilds and runs the same checks with AddressSanitizer and UndefinedBehaviorSanitizer.
+Type `help` to see the commands available to your role. Type `exit` to save and quit. On Linux, `make sanitize` rebuilds and runs the tests with AddressSanitizer and UndefinedBehaviorSanitizer.
 
-## Try a partial conflict
+<details>
+<summary>Replay both purchases in an isolated session</summary>
 
-Start with an empty working directory so the first event and publication request both have ID 1. To try it without touching an existing save, run this from the repository root after building.
+Run this from the repository root after building. The temporary directory gives the demo a separate database, so the first publication request and event both have ID 1.
 
 ```sh
 app="$PWD/eventy"
@@ -43,16 +55,18 @@ COMMANDS
 )
 ```
 
-The first order costs 20. The second includes A1, which was already sold, so the wallet stays at 30. The seating chart marks A1 and B2 with `[X]`. A2 remains available. Run `(cd "$demo" && "$app")` to reopen the same session, then log in and type `list-tickets`.
+The chart marks A1 and B2 with `[X]`. Run `(cd "$demo" && "$app")` in the same shell to reopen the session. Log in with `login alex demo` and run `list-tickets` to check that the seat order survived the restart.
 
-## How the booking works
+</details>
 
-- [SeatingPlan](src/SeatingPlan.cpp) checks capacity, coordinates, duplicates and occupied seats before changing inventory. For a group of **k** seats, it sorts a copy and checks **m** occupied seats by binary search. This costs O(k log k + m log k) time and O(k) extra space for k ≥ 2. A single seat takes a direct scan. The ticket preserves the buyer’s original order.
-- [EventySystem](src/EventySystem.cpp) dispatches commands by role. Type `help` for the current mode. Clients can create events, admins approve publication, and organizers can review volunteer applications or cancel an event and refund its tickets.
-- [StorageService](src/StorageService.cpp) loads a snapshot at startup and saves on `exit` or end of input. A parse error stops startup to protect the old file. A completed write replaces the previous save only after the temporary file closes successfully.
+## How the application protects a booking
 
-The [seating tests](tests/seating.cpp) exercise both ticket modes and malformed seat lists. The [CLI tests](tests/session.sh) cover the purchase, restart, cancellation, refund and failed saves.
+- [EventySystem](src/EventySystem.cpp) dispatches commands by role and checks the purchase before charging the buyer.
+- [SeatingPlan](src/SeatingPlan.cpp) checks capacity and seat coordinates, sorts a copy of the request, rejects adjacent duplicates and looks up each occupied seat by binary search. The ticket keeps the buyer’s original order. For *k* requested seats and *m* occupied seats, validation takes O((*k* + *m*) log *k*) time and O(*k*) extra space for *k* ≥ 2. A single seat takes a linear scan.
+- [StorageService](src/StorageService.cpp) loads the session at startup. On exit or end of input, it writes a temporary file and closes it successfully before replacing the previous save. Malformed records stop startup.
 
-## Local demo limits
+The [C++ tests](tests/seating.cpp) cover both ticket modes, duplicate requests, invalid seat labels and inconsistent saved inventories. The [CLI tests](tests/session.sh) also verify that a blocked save preserves the previous database. Both run through `make test` and use isolated test data.
 
-This is a single-process coursework project. Accounts and passwords are stored in plain text under `data/eventy.db`. Use disposable credentials and simulated balances only. The wallet uses floating-point arithmetic. Titles and addresses are single tokens, so use underscores for spaces. If a save is interrupted, back up both the database and any `.tmp` file before recovering the session.
+## Scope
+
+Developed for the Object-Oriented Programming Practicum at Sofia University. This single-process application stores accounts and passwords in plain text under `data/eventy.db` and represents balances using floating-point numbers. Use disposable credentials and simulated funds. Titles and addresses accept one token each, so use underscores for spaces. After an interrupted save, back up the database and any `.tmp` file before attempting recovery.
