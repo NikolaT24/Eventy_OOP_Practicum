@@ -31,27 +31,44 @@ std::expected<void, std::string> StorageService::load(
     std::ifstream input(filePath);
 
     if (!input.is_open()) {
-        return {};
+        std::error_code error;
+        if (!std::filesystem::exists(filePath, error) && !error) return {};
+        return std::unexpected("Cannot open existing storage for reading.");
     }
 
-    users.clear();
-    events.clear();
-    requests.clear();
-    tickets.clear();
+    // Replace the caller's state only after the entire file has been read.
+    UserRepository loadedUsers;
+    EventRepository loadedEvents;
+    RequestRepository loadedRequests;
+    TicketRepository loadedTickets;
+    IdState loadedIds;
+    bool hasMetadata = false;
 
     std::string line;
     int lineNumber = 0;
 
     while (std::getline(input, line)) {
         ++lineNumber;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
         if (utils::trim(line).empty()) continue;
-
-        auto result = loadRecord(utils::splitEscaped(line, '|'), users, events, requests, tickets, ids);
+        auto fields = utils::splitEscaped(line, '|');
+        if (fields.front() == "META") {
+            if (hasMetadata) return std::unexpected("Duplicate storage metadata.");
+            hasMetadata = true;
+        }
+        auto result = loadRecord(fields, loadedUsers, loadedEvents, loadedRequests, loadedTickets, loadedIds);
         if (!result) {
             return std::unexpected("Line " + std::to_string(lineNumber) + ": " + result.error());
         }
     }
 
+    if (input.bad()) return std::unexpected("Storage read failed.");
+    if (!hasMetadata) return std::unexpected("Missing storage metadata.");
+    users = std::move(loadedUsers);
+    events = std::move(loadedEvents);
+    requests = std::move(loadedRequests);
+    tickets = std::move(loadedTickets);
+    ids = loadedIds;
     return {};
 }
 
@@ -68,9 +85,11 @@ std::expected<void, std::string> StorageService::save(
             std::filesystem::create_directories(path.parent_path());
         }
 
-        std::ofstream output(filePath, std::ios::trunc);
+        // A short write must never truncate the last successful save.
+        const auto temporary = filePath + ".tmp";
+        std::ofstream output(temporary, std::ios::noreplace);
         if (!output.is_open()) {
-            return std::unexpected("Cannot open storage file for writing.");
+            return std::unexpected("Cannot create " + temporary + ". Check for an unfinished save.");
         }
 
         output << utils::joinEscaped({
@@ -130,6 +149,13 @@ std::expected<void, std::string> StorageService::save(
             output << utils::joinEscaped(ticket.toRecord(), '|') << '\n';
         }
 
+        output.close();
+        if (!output) {
+            std::error_code ignored;
+            std::filesystem::remove(temporary, ignored);
+            return std::unexpected("Storage write failed. The previous save is unchanged.");
+        }
+        std::filesystem::rename(temporary, path);
         return {};
     } catch (const std::exception& error) {
         return std::unexpected(error.what());
@@ -155,7 +181,8 @@ std::expected<void, std::string> StorageService::loadRecord(
         auto requestId = utils::toInt(parts[4]);
         auto notificationId = utils::toInt(parts[5]);
 
-        if (!userId || !eventId || !ticketId || !requestId || !notificationId) {
+        if (!userId || !eventId || !ticketId || !requestId || !notificationId ||
+            *userId <= 0 || *eventId <= 0 || *ticketId <= 0 || *requestId <= 0 || *notificationId <= 0) {
             return std::unexpected("Invalid metadata values.");
         }
 

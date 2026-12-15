@@ -1,4 +1,5 @@
 #include "TicketedEvent.h"
+#include <cmath>
 #include "EventVisitor.h"
 #include "EventyException.h"
 
@@ -9,8 +10,8 @@ TicketedEvent::TicketedEvent(int id, std::string title, std::string date, std::s
             status, std::move(cancellationReason)),
       ticketPrice(ticketPrice),
       seatingPlan(std::move(seatingPlan)) {
-    if (ticketPrice < 0) {
-        throw ValidationException("Ticket price cannot be negative.");
+    if (!std::isfinite(ticketPrice) || ticketPrice < 0) {
+        throw ValidationException("Ticket price must be finite and non-negative.");
     }
 }
 
@@ -31,7 +32,9 @@ double TicketedEvent::priceFor(int count) const {
         throw ValidationException("Ticket count must be positive.");
     }
 
-    return ticketPrice * count;
+    const double price = ticketPrice * count;
+    if (!std::isfinite(price)) throw ValidationException("Total price exceeds the supported range.");
+    return price;
 }
 
 void TicketedEvent::reserveGeneral(int count) {

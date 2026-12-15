@@ -1,5 +1,6 @@
 #include "Client.h"
 #include <algorithm>
+#include <cmath>
 #include "EventyException.h"
 
 Client::Client(int id, std::string username, std::string password,
@@ -13,8 +14,8 @@ Client::Client(int id, std::string username, std::string password,
       ticketIds(std::move(ticketIds)),
       historyEventIds(std::move(historyEventIds)),
       createdEventIds(std::move(createdEventIds)) {
-    if (balance < 0) {
-        throw ValidationException("Client balance cannot be negative.");
+    if (!std::isfinite(balance) || balance < 0) {
+        throw ValidationException("Client balance must be finite and non-negative.");
     }
 }
 
@@ -49,16 +50,16 @@ const std::vector<int>& Client::getCreatedEventIds() const {
 }
 
 void Client::addBalance(double amount) {
-    if (amount <= 0) {
-        throw ValidationException("Balance amount must be positive.");
+    if (amount <= 0 || !std::isfinite(balance + amount)) {
+        throw ValidationException("Deposit must be positive and leave a finite balance.");
     }
 
     balance += amount;
 }
 
 void Client::charge(double amount) {
-    if (amount < 0) {
-        throw ValidationException("Charge amount cannot be negative.");
+    if (!std::isfinite(amount) || amount < 0) {
+        throw ValidationException("Charge must be finite and non-negative.");
     }
 
     if (balance < amount) {
@@ -69,8 +70,8 @@ void Client::charge(double amount) {
 }
 
 void Client::refund(double amount) {
-    if (amount < 0) {
-        throw ValidationException("Refund amount cannot be negative.");
+    if (amount < 0 || !std::isfinite(balance + amount)) {
+        throw ValidationException("Refund must be non-negative and leave a finite balance.");
     }
 
     balance += amount;

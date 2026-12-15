@@ -49,13 +49,7 @@ EventySystem::EventySystem()
     auto loadResult = storage.load(users, events, requests, tickets, ids);
 
     if (!loadResult) {
-        std::cout << "Storage warning: " << loadResult.error() << '\n';
-        std::cout << "Starting with a clean state.\n";
-        users.clear();
-        events.clear();
-        requests.clear();
-        tickets.clear();
-        ids = {};
+        throw EventyException("Could not load data/eventy.db: " + loadResult.error());
     }
 
     ensureAdmin();
@@ -354,7 +348,7 @@ void EventySystem::createEvent(const std::vector<std::string>& arguments) {
         if (!utils::isUpcomingDate(arguments[2])) throw ValidationException("Event date must be valid and not in the past.");
 
         event = std::make_unique<TicketedEvent>(
-            ids.nextEventId++, arguments[1], arguments[2], arguments[3],
+            ids.nextEventId, arguments[1], arguments[2], arguments[3],
             client->getId(), price, SeatingPlan::generalAdmission(capacity)
         );
     } else if (type == "seated") {
@@ -365,7 +359,7 @@ void EventySystem::createEvent(const std::vector<std::string>& arguments) {
         if (!utils::isUpcomingDate(arguments[2])) throw ValidationException("Event date must be valid and not in the past.");
 
         event = std::make_unique<TicketedEvent>(
-            ids.nextEventId++, arguments[1], arguments[2], arguments[3],
+            ids.nextEventId, arguments[1], arguments[2], arguments[3],
             client->getId(), price, SeatingPlan::assignedSeats(rows, columns)
         );
     } else if (type == "volunteer") {
@@ -373,7 +367,7 @@ void EventySystem::createEvent(const std::vector<std::string>& arguments) {
         if (!utils::isUpcomingDate(arguments[2])) throw ValidationException("Event date must be valid and not in the past.");
 
         event = std::make_unique<VolunteerEvent>(
-            ids.nextEventId++, arguments[1], arguments[2], arguments[3],
+            ids.nextEventId, arguments[1], arguments[2], arguments[3],
             client->getId(), utils::joinFrom(arguments, 4)
         );
     } else {
@@ -382,6 +376,7 @@ void EventySystem::createEvent(const std::vector<std::string>& arguments) {
 
     const int eventId = event->getId();
     events.add(std::move(event));
+    ++ids.nextEventId;
     requests.add(std::make_unique<PublishEventRequest>(ids.nextRequestId++, client->getId(), eventId));
     client->addCreatedEvent(eventId);
 
@@ -508,7 +503,7 @@ void EventySystem::buyTicket(const std::vector<std::string>& arguments) {
 
     std::vector<Seat> selectedSeats;
     if (event->getSeatingPlan().getMode() == SeatingMode::AssignedSeats) {
-        if (arguments.size() != static_cast<std::size_t>(count + 2)) {
+        if (arguments.size() - 2 != static_cast<std::size_t>(count)) {
             throw ValidationException("Provide exactly one seat for every ticket.");
         }
 

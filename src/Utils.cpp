@@ -1,6 +1,7 @@
 #include "Utils.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cctype>
 #include <ctime>
 #include <iomanip>
@@ -142,7 +143,7 @@ std::expected<double, std::string> utils::toDouble(const std::string& value) {
         std::size_t consumed = 0;
         double result = std::stod(value, &consumed);
 
-        if (consumed != value.size()) {
+        if (consumed != value.size() || !std::isfinite(result)) {
             return std::unexpected("Invalid number: " + value);
         }
 
@@ -154,12 +155,15 @@ std::expected<double, std::string> utils::toDouble(const std::string& value) {
 
 bool utils::isValidDate(const std::string& value) {
     if (value.size() != 10 || value[4] != '-' || value[7] != '-') return false;
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        if (i != 4 && i != 7 && (value[i] < '0' || value[i] > '9')) return false;
+    }
 
     auto year = toInt(value.substr(0, 4));
     auto month = toInt(value.substr(5, 2));
     auto day = toInt(value.substr(8, 2));
 
-    if (!year || !month || !day) return false;
+    if (!year || !month || !day || *year == 0) return false;
     if (*month < 1 || *month > 12 || *day < 1) return false;
 
     static const int daysInMonth[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};

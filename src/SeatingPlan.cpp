@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cctype>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include "EventyException.h"
 #include "Utils.h"
@@ -27,17 +28,35 @@ SeatingPlan SeatingPlan::assignedSeats(int rows, int columns) {
     if (rows <= 0 || columns <= 0 || rows > 26) {
         throw ValidationException("Rows must be between 1 and 26 and columns must be positive.");
     }
+    if (columns > std::numeric_limits<int>::max() / rows) {
+        throw ValidationException("Seating capacity exceeds the supported range.");
+    }
 
     return SeatingPlan(SeatingMode::AssignedSeats, rows * columns, rows, columns, 0, {});
 }
 
 SeatingPlan SeatingPlan::restore(SeatingMode mode, int capacity, int rows, int columns,
                                  int soldCount, std::vector<Seat> occupiedSeats) {
-    if (capacity < 0 || rows < 0 || columns < 0 || soldCount < 0) {
-        throw ValidationException("Stored seating data contains negative values.");
+    if (soldCount < 0 || soldCount > capacity) {
+        throw ValidationException("Invalid stored ticket count.");
     }
-
-    return SeatingPlan(mode, capacity, rows, columns, soldCount, std::move(occupiedSeats));
+    if (mode == SeatingMode::GeneralAdmission) {
+        if (rows != 0 || columns != 0 || !occupiedSeats.empty()) {
+            throw ValidationException("General admission cannot have assigned seats.");
+        }
+        auto plan = generalAdmission(capacity);
+        plan.soldCount = soldCount;
+        return plan;
+    }
+    auto plan = assignedSeats(rows, columns);
+    if (mode != SeatingMode::AssignedSeats || plan.capacity != capacity ||
+        occupiedSeats.size() != static_cast<std::size_t>(soldCount) ||
+        (!occupiedSeats.empty() && !plan.canReserve(occupiedSeats))) {
+        throw ValidationException("Stored seats do not match the seating plan.");
+    }
+    plan.soldCount = soldCount;
+    plan.occupiedSeats = std::move(occupiedSeats);
+    return plan;
 }
 
 SeatingMode SeatingPlan::getMode() const {
@@ -87,17 +106,21 @@ bool SeatingPlan::canReserve(int count) const {
 }
 
 bool SeatingPlan::canReserve(const std::vector<Seat>& seats) const {
-    if (mode != SeatingMode::AssignedSeats || seats.empty()) return false;
+    const int available = getAvailableCount();
+    if (mode != SeatingMode::AssignedSeats || seats.empty() || available <= 0 ||
+        seats.size() > static_cast<std::size_t>(available)) return false;
+    if (seats.size() == 1) return isFree(seats.front());
 
-    std::vector<Seat> uniqueSeats;
+    if (!std::all_of(seats.begin(), seats.end(),
+                     [this](const Seat& seat) { return isValid(seat); })) return false;
 
-    for (const Seat& seat : seats) {
-        if (!isFree(seat)) return false;
-        if (std::find(uniqueSeats.begin(), uniqueSeats.end(), seat) != uniqueSeats.end()) return false;
-        uniqueSeats.push_back(seat);
-    }
-
-    return static_cast<int>(seats.size()) <= getAvailableCount();
+    // Keep the original order for the ticket. Search only a sorted copy.
+    auto requested = seats;
+    std::sort(requested.begin(), requested.end());
+    if (std::adjacent_find(requested.begin(), requested.end()) != requested.end()) return false;
+    return std::none_of(occupiedSeats.begin(), occupiedSeats.end(), [&](const Seat& taken) {
+        return std::binary_search(requested.begin(), requested.end(), taken);
+    });
 }
 
 void SeatingPlan::reserve(int count) {
@@ -143,14 +166,15 @@ void SeatingPlan::print(std::ostream& output) const {
 }
 
 std::expected<Seat, std::string> SeatingPlan::parseSeat(const std::string& value) {
-    if (value.size() < 2 || !std::isalpha(static_cast<unsigned char>(value[0]))) {
+    if (value.size() < 2 || !std::isalpha(static_cast<unsigned char>(value[0])) ||
+        value.find_first_not_of("0123456789", 1) != std::string::npos) {
         return std::unexpected("Invalid seat: " + value);
     }
 
     const int row = std::toupper(static_cast<unsigned char>(value[0])) - 'A';
     auto column = utils::toInt(value.substr(1));
 
-    if (!column || *column <= 0) {
+    if (row < 0 || row >= 26 || !column || *column <= 0) {
         return std::unexpected("Invalid seat: " + value);
     }
 
@@ -158,6 +182,10 @@ std::expected<Seat, std::string> SeatingPlan::parseSeat(const std::string& value
 }
 
 std::string SeatingPlan::seatToString(const Seat& seat) {
+    if (seat.first < 0 || seat.first >= 26 || seat.second < 0 ||
+        seat.second == std::numeric_limits<int>::max()) {
+        throw ValidationException("Seat cannot be encoded.");
+    }
     return std::string(1, static_cast<char>('A' + seat.first)) + std::to_string(seat.second + 1);
 }
 
@@ -179,7 +207,8 @@ std::vector<Seat> SeatingPlan::decodeSeats(const std::string& value) {
 
     for (const std::string& part : utils::split(value, ',')) {
         auto seat = parseSeat(part);
-        if (seat) result.push_back(*seat);
+        if (!seat) throw ValidationException(seat.error());
+        result.push_back(*seat);
     }
 
     return result;
