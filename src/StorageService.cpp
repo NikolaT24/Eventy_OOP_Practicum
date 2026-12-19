@@ -1,6 +1,8 @@
 #include "StorageService.h"
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <unordered_set>
 #include "Admin.h"
 #include "Client.h"
 #include "EntityFactory.h"
@@ -9,6 +11,42 @@
 #include "Utils.h"
 
 namespace {
+    // A counter may skip deleted records, but it may never reuse an existing
+    // identity. Check the complete snapshot so META can appear in any position.
+    bool validIdentities(const UserRepository& users,
+                         const EventRepository& events,
+                         const RequestRepository& requests,
+                         const TicketRepository& tickets,
+                         const IdState& ids) {
+        std::unordered_set<int> userIds, eventIds, ticketIds, requestIds, notificationIds;
+        std::unordered_set<std::string> usernames;
+        auto accept = [](std::unordered_set<int>& seen, int id, int next) {
+            return id > 0 && id < next && seen.insert(id).second;
+        };
+
+        for (const auto& user : users.all()) {
+            if (!accept(userIds, user->getId(), ids.nextUserId) ||
+                user->getUsername().empty() || !usernames.insert(user->getUsername()).second) {
+                return false;
+            }
+            for (const auto& notification : user->getNotifications()) {
+                if (!accept(notificationIds, notification.getId(), ids.nextNotificationId)) {
+                    return false;
+                }
+            }
+        }
+        for (const auto& event : events.all()) {
+            if (!accept(eventIds, event->getId(), ids.nextEventId)) return false;
+        }
+        for (const auto& request : requests.all()) {
+            if (!accept(requestIds, request->getId(), ids.nextRequestId)) return false;
+        }
+        for (const auto& ticket : tickets.all()) {
+            if (!accept(ticketIds, ticket.getId(), ids.nextTicketId)) return false;
+        }
+        return true;
+    }
+
     std::string encodeIds(const std::vector<int>& ids) {
         std::vector<std::string> values;
         values.reserve(ids.size());
@@ -64,6 +102,9 @@ std::expected<void, std::string> StorageService::load(
 
     if (input.bad()) return std::unexpected("Storage read failed.");
     if (!hasMetadata) return std::unexpected("Missing storage metadata.");
+    if (!validIdentities(loadedUsers, loadedEvents, loadedRequests, loadedTickets, loadedIds)) {
+        return std::unexpected("Duplicate or inconsistent stored identities.");
+    }
     users = std::move(loadedUsers);
     events = std::move(loadedEvents);
     requests = std::move(loadedRequests);
@@ -186,6 +227,11 @@ std::expected<void, std::string> StorageService::loadRecord(
             return std::unexpected("Invalid metadata values.");
         }
 
+        for (int next : {*userId, *eventId, *ticketId, *requestId, *notificationId}) {
+            if (next == std::numeric_limits<int>::max()) {
+                return std::unexpected("Stored identifier counter exhausted.");
+            }
+        }
         ids = {*userId, *eventId, *ticketId, *requestId, *notificationId};
         return {};
     }
@@ -204,6 +250,9 @@ std::expected<void, std::string> StorageService::loadRecord(
         auto id = utils::toInt(parts[2]);
         if (!userId || !id) return std::unexpected("Invalid notification ids.");
 
+        if (parts[4] != "0" && parts[4] != "1") {
+            return std::unexpected("Invalid notification read flag.");
+        }
         User* user = users.findById(*userId);
         if (user == nullptr) return std::unexpected("Notification references an unknown user.");
 

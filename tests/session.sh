@@ -136,3 +136,44 @@ fi
 expect 'Could not load data/eventy.db'
 cmp damaged.db data/eventy.db
 echo 'PASS  a malformed record causes a clean stop without overwriting data'
+
+# A stale counter used to let two clients receive the same ID after a restart.
+reject_snapshot() {
+    cat >data/eventy.db
+    cp data/eventy.db damaged.db
+    if "$app" </dev/null >session.log 2>&1; then
+        printf 'FAIL  accepted snapshot with %s\n' "$1" >&2
+        exit 1
+    fi
+    expect "$2"
+    cmp damaged.db data/eventy.db
+}
+reject_snapshot 'stale next ID' 'Duplicate or inconsistent stored identities.' <<'DB'
+USER|CLIENT|2|alex|demo|0|||
+META|2|1|1|1|1
+DB
+reject_snapshot 'duplicate user ID' 'Duplicate or inconsistent stored identities.' <<'DB'
+META|4|1|1|1|1
+USER|CLIENT|2|alex|demo|0|||
+USER|CLIENT|2|sam|demo|0|||
+DB
+reject_snapshot 'duplicate user name' 'Duplicate or inconsistent stored identities.' <<'DB'
+META|4|1|1|1|1
+USER|CLIENT|2|alex|demo|0|||
+USER|CLIENT|3|alex|demo|0|||
+DB
+reject_snapshot 'exhausted counter' 'Stored identifier counter exhausted.' <<'DB'
+META|2147483647|1|1|1|1
+DB
+reject_snapshot 'malformed notification' 'Invalid notification read flag.' <<'DB'
+META|3|1|1|1|2
+USER|CLIENT|2|alex|demo|0|||
+NOTIFICATION|2|1|2026-01-01|maybe|Test
+DB
+echo 'PASS  duplicate identities, invalid counters and malformed notifications preserve the file'
+reject_snapshot 'malformed volunteer flag' 'Invalid volunteer application flag.' <<'DB'
+META|3|2|1|1|1
+USER|CLIENT|2|alex|demo|0|||
+EVENT|VOLUNTEER|1|Cleanup|2099-01-01|Beach|2|PUBLISHED||Description|maybe|
+DB
+echo 'PASS  a malformed application flag cannot silently change a volunteer event'

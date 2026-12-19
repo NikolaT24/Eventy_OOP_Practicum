@@ -103,6 +103,9 @@ EntityFactory::eventFromRecord(const std::vector<std::string>& parts) {
         if (parts[1] == "VOLUNTEER") {
             if (parts.size() != 12) return std::unexpected("Invalid volunteer event record.");
 
+            if (parts[10] != "0" && parts[10] != "1") {
+                return std::unexpected("Invalid volunteer application flag.");
+            }
             return std::unique_ptr<Event>(std::make_unique<VolunteerEvent>(
                 *id, parts[3], parts[4], parts[5], *creatorId,
                 parts[9], *status, parts[10] == "1", parseIds(parts[11]), parts[8]
