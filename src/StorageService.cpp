@@ -1,7 +1,6 @@
 #include "StorageService.h"
 #include <filesystem>
 #include <fstream>
-#include <limits>
 #include <unordered_set>
 #include "Admin.h"
 #include "Client.h"
@@ -227,11 +226,6 @@ std::expected<void, std::string> StorageService::loadRecord(
             return std::unexpected("Invalid metadata values.");
         }
 
-        for (int next : {*userId, *eventId, *ticketId, *requestId, *notificationId}) {
-            if (next == std::numeric_limits<int>::max()) {
-                return std::unexpected("Stored identifier counter exhausted.");
-            }
-        }
         ids = {*userId, *eventId, *ticketId, *requestId, *notificationId};
         return {};
     }

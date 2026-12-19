@@ -1,6 +1,7 @@
 #include "EventySystem.h"
 #include <algorithm>
 #include <iostream>
+#include <limits>
 #include <set>
 #include "Admin.h"
 #include "Client.h"
@@ -13,6 +14,14 @@
 #include "VolunteerEvent.h"
 
 namespace {
+    // INT_MAX is a valid saved counter, but allocating it would overflow.
+    // Check an entire command before changing the wallet or inventory.
+    void requireIds(int next, std::size_t count = 1) {
+        if (count > static_cast<std::size_t>(std::numeric_limits<int>::max() - next)) {
+            throw InvalidStateException("Stored identifier counter exhausted.");
+        }
+    }
+
     void requireExact(const std::vector<std::string>& arguments, std::size_t count,
                       const std::string& usage) {
         if (arguments.size() != count) {
@@ -64,6 +73,7 @@ EventySystem& EventySystem::instance() {
 
 void EventySystem::ensureAdmin() {
     if (users.findByUsername(Admin::DefaultUsername) != nullptr) return;
+    requireIds(ids.nextUserId);
     users.add(std::make_unique<Admin>(ids.nextUserId++));
 }
 
@@ -278,6 +288,7 @@ void EventySystem::registerClient(const std::vector<std::string>& arguments) {
         throw ValidationException("Username must have at least 3 characters and password at least 4.");
     }
 
+    requireIds(ids.nextUserId);
     users.add(std::make_unique<Client>(ids.nextUserId++, arguments[0], arguments[1]));
     std::cout << "Registration completed successfully.\n";
 }
@@ -374,6 +385,8 @@ void EventySystem::createEvent(const std::vector<std::string>& arguments) {
         throw ValidationException("Unknown event type. Use ticketed, seated, or volunteer.");
     }
 
+    requireIds(ids.nextEventId);
+    requireIds(ids.nextRequestId);
     const int eventId = event->getId();
     events.add(std::move(event));
     ++ids.nextEventId;
@@ -523,6 +536,8 @@ void EventySystem::buyTicket(const std::vector<std::string>& arguments) {
         }
     }
 
+    requireIds(ids.nextTicketId);
+    requireIds(ids.nextNotificationId);
     client->charge(totalPrice);
 
     if (selectedSeats.empty()) {
@@ -597,6 +612,8 @@ void EventySystem::submitVolunteerApplication(const std::vector<std::string>& ar
         throw InvalidStateException("You already have a pending application for this event.");
     }
 
+    requireIds(ids.nextRequestId);
+    requireIds(ids.nextNotificationId);
     requests.add(std::make_unique<VolunteerApplicationRequest>(
         ids.nextRequestId++, client->getId(), eventId, utils::joinFrom(arguments, 1)
     ));
@@ -650,19 +667,24 @@ void EventySystem::cancelCurrentEvent(const std::vector<std::string>& arguments)
     if (event == nullptr) throw NotFoundException("Managed event not found.");
 
     std::string reason = utils::joinFrom(arguments, 0);
+    const auto pending = requests.pendingVolunteerApplications(event->getId());
+    auto* volunteer = dynamic_cast<VolunteerEvent*>(event);
+    const auto recipients = volunteer ? volunteer->getParticipantIds().size()
+                                      : tickets.byEvent(event->getId()).size();
+    requireIds(ids.nextNotificationId, recipients + pending.size());
     event->cancel(reason);
 
     if (dynamic_cast<TicketedEvent*>(event) != nullptr) {
         refundTicketsForCancelledEvent(event->getId(), reason);
     }
 
-    if (auto* volunteer = dynamic_cast<VolunteerEvent*>(event)) {
+    if (volunteer) {
         for (int participantId : volunteer->getParticipantIds()) {
             notify(participantId, "Event cancelled: " + event->getTitle() + ". Reason: " + reason);
         }
     }
 
-    for (Request* request : requests.pendingVolunteerApplications(event->getId())) {
+    for (Request* request : pending) {
         request->reject("Event cancelled: " + reason);
         notify(request->getRequesterId(), "Volunteer application cancelled because the event was cancelled.");
     }
@@ -708,6 +730,7 @@ void EventySystem::approveVolunteerApplication(const std::vector<std::string>& a
     }
     if (!request->isPending()) throw InvalidStateException("The application has already been processed.");
 
+    requireIds(ids.nextNotificationId);
     event->addParticipant(request->getRequesterId());
     request->approve();
 
@@ -735,6 +758,7 @@ void EventySystem::rejectVolunteerApplication(const std::vector<std::string>& ar
         ? utils::joinFrom(arguments, 1)
         : "Rejected by the event organizer.";
 
+    requireIds(ids.nextNotificationId);
     request->reject(reason);
     notify(request->getRequesterId(), "Volunteer application rejected for event: " + event->getTitle() + ". Reason: " + reason);
     std::cout << "Volunteer application rejected.\n";
@@ -804,6 +828,7 @@ void EventySystem::approvePublishRequest(const std::vector<std::string>& argumen
     Event* event = events.findById(request->getEventId());
     if (event == nullptr) throw NotFoundException("The related event was not found.");
 
+    requireIds(ids.nextNotificationId);
     admin->approvePublishRequest(*request, *event);
     notify(request->getRequesterId(), "Event approved and published: " + event->getTitle());
     std::cout << "Request approved. Event published.\n";
@@ -824,6 +849,7 @@ void EventySystem::rejectPublishRequest(const std::vector<std::string>& argument
     if (event == nullptr) throw NotFoundException("The related event was not found.");
 
     std::string reason = utils::joinFrom(arguments, 1);
+    requireIds(ids.nextNotificationId);
     admin->rejectPublishRequest(*request, *event, reason);
     notify(request->getRequesterId(), "Event publication rejected: " + event->getTitle() + ". Reason: " + reason);
     std::cout << "Request rejected.\n";

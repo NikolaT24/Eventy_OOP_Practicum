@@ -177,3 +177,60 @@ USER|CLIENT|2|alex|demo|0|||
 EVENT|VOLUNTEER|1|Cleanup|2099-01-01|Beach|2|PUBLISHED||Description|maybe|
 DB
 echo 'PASS  a malformed application flag cannot silently change a volunteer event'
+
+# Allocate the final usable ID in each sequence, then reopen the same database.
+cat >data/eventy.db <<'DB'
+META|2147483646|2147483646|2147483646|2147483646|2147483645
+USER|ADMIN|1|admin|demo|
+DB
+"$app" >session.log <<'COMMANDS'
+register alex demo
+login alex demo
+add-balance 20
+create-event ticketed Final 2099-01-01 Hall 10 2
+logout
+login admin demo
+approve-request 2147483646
+logout
+login alex demo
+buy-ticket 2147483646 1
+exit
+COMMANDS
+expect 'Tickets purchased successfully. Total: 10'
+grep -Fxq 'META|2147483647|2147483647|2147483647|2147483647|2147483647' data/eventy.db
+cp data/eventy.db full.db
+"$app" >session.log <<'COMMANDS'
+register sam demo
+login alex demo
+create-event ticketed Another 2099-01-01 Hall 10 2
+buy-ticket 2147483646 1
+list-tickets
+wallet
+exit
+COMMANDS
+test "$(grep -c 'Stored identifier counter exhausted.' session.log)" -eq 3
+expect 'Ticket #2147483646 | Final | count: 1 | paid: 10'
+expect 'Balance: 10'
+cmp full.db data/eventy.db
+echo 'PASS  exhausted counters allow reloads and reject new allocations without changes'
+
+# Two refunds need two notifications. A single ID cannot cover both.
+cat >data/eventy.db <<'DB'
+META|3|2|3|1|2147483646
+USER|ADMIN|1|admin|demo|
+USER|CLIENT|2|alex|demo|10|1,2|1|1
+EVENT|TICKETED|1|Demo|2099-01-01|Hall|2|PUBLISHED||10|GENERAL|3|0|0|2|
+TICKET|1|2|1|Demo|1|10|
+TICKET|2|2|1|Demo|1|10|
+DB
+cp data/eventy.db before-cancel.db
+"$app" >session.log <<'COMMANDS'
+login alex demo
+enter-event 1
+cancel-event Refund
+exit-event
+exit
+COMMANDS
+expect 'Stored identifier counter exhausted.'
+cmp before-cancel.db data/eventy.db
+echo 'PASS  a cancellation with too few notification IDs leaves both tickets intact'
